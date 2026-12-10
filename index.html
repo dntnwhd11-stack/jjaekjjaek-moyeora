@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, height=device-height, initial-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <title>짹짹이 모여라</title>
+  <style>
+    html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #2b1a0c; }
+    #unity-canvas { width: 100%; height: 100%; display: block; background: #2b1a0c; touch-action: none; }
+    #loading { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
+               color: #ffe7a8; font-family: sans-serif; font-size: 22px; gap: 16px; }
+    #bar { width: 60%; max-width: 420px; height: 14px; border-radius: 7px; background: #5a3a1c; overflow: hidden; }
+    #fill { width: 0; height: 100%; background: #ffb43c; }
+  </style>
+</head>
+<body>
+  <canvas id="unity-canvas" tabindex="-1"></canvas>
+  <div id="loading"><div>짹짹이 모여라</div><div id="bar"><div id="fill"></div></div></div>
+  <script type="module">
+    // ONE store H5 Game SDK (v1.2.0). In the ONE store app it reports loading, then reveals the game;
+    // in a plain browser initializeAsync answers { err: "Platform Not Supported" } and the game simply runs.
+    import { createSDK } from "https://h5sdk.onestore.net/lib/v1.2.0/onestore-h5-sdk.min.js";
+
+    const sdk = createSDK();
+    let unity = null;
+    let inStore = false;
+    const send = (method, arg) => { if (unity) unity.SendMessage("WebBridge", method, arg || ""); };
+
+    sdk.on("pause", ev => send("OnPause", ev && ev.reason));
+    sdk.on("resume", () => send("OnResume"));
+    sdk.on("exit", () => send("OnExit"));
+    sdk.onBackPressed(() => false);   // let the app show its own "quit?" dialog
+    window.onestoreQuit = () => { if (inStore) sdk.quit(); };
+
+    try {
+      const info = await sdk.initializeAsync();
+      inStore = !info.err;
+    } catch (e) {
+      console.warn("ONE store SDK init failed", e && e.reason, e && e.message);
+    }
+
+    const fill = document.getElementById("fill");
+    const loader = document.createElement("script");
+    loader.src = "Build/WebGL.loader.js";
+    loader.onload = () => {
+      createUnityInstance(document.getElementById("unity-canvas"), {
+        dataUrl: "Build/WebGL.data.unityweb",
+        frameworkUrl: "Build/WebGL.framework.js.unityweb",
+        codeUrl: "Build/WebGL.wasm.unityweb",
+        companyName: "JjaekJjaek",
+        productName: "짹짹이 모여라",
+        productVersion: "1.0.0",
+        matchWebGLCanvasToContainer: true,
+        devicePixelRatio: Math.min(window.devicePixelRatio || 1, 2),
+      }, p => {
+        fill.style.width = Math.round(p * 100) + "%";
+        if (inStore) sdk.setLoadingProgress(Math.round(p * 100));
+      }).then(instance => {
+        unity = instance;
+        document.getElementById("loading").remove();
+        if (inStore) sdk.startGameAsync().catch(e => console.error("startGameAsync failed", e && e.reason));
+      }).catch(msg => alert(msg));
+    };
+    document.body.appendChild(loader);
+  </script>
+</body>
+</html>
