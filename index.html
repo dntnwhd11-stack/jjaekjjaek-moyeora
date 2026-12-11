@@ -10,65 +10,76 @@
     #loading { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
                color: #ffe7a8; font-family: sans-serif; font-size: 22px; gap: 16px; }
     #bar { width: 60%; max-width: 420px; height: 14px; border-radius: 7px; background: #5a3a1c; overflow: hidden; }
-    #fill { width: 0; height: 100%; background: #ffb43c; }
+    #fill { width: 0; height: 100%; background: #ffb43c; transition: width .2s; }
+    #note { font-size: 16px; color: #e9c98a; }
   </style>
 </head>
 <body>
   <canvas id="unity-canvas" tabindex="-1"></canvas>
-  <div id="loading"><div>짹짹이 모여라</div><div id="bar"><div id="fill"></div></div></div>
-  <!-- online play: Firebase (used when firebase-config.js has settings) and the room/log layer -->
-  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
-  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
-  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
-  <script src="firebase-config.js"></script>
-  <script src="online.js"></script>
+  <div id="loading"><div>짹짹이 모여라</div><div id="bar"><div id="fill"></div></div><div id="note">불러오는 중… 0%</div></div>
+  <script>
+    // Start the game download first, before anything else on the page: the Firebase scripts and the ONE store
+    // SDK used to load (and initialize) before Unity even began downloading, which looked like a long black screen.
+    window.Store = { sdk: null, inStore: false, unity: null };
+    // online.js arrives a little later: until then, queue what the game asks of it
+    window.MoaNet = { pending: [], call(cmd, json) { this.pending.push([cmd, json]); } };
+    (function () {
+      const fill = document.getElementById("fill"), note = document.getElementById("note");
+      const loader = document.createElement("script");
+      loader.src = "Build/WebGL.loader.js";
+      loader.onload = () => {
+        createUnityInstance(document.getElementById("unity-canvas"), {
+          dataUrl: "Build/WebGL.data.unityweb",
+          frameworkUrl: "Build/WebGL.framework.js.unityweb",
+          codeUrl: "Build/WebGL.wasm.unityweb",
+          companyName: "JjaekJjaek",
+          productName: "짹짹이 모여라",
+          productVersion: "1.0.0",
+          matchWebGLCanvasToContainer: true,
+          devicePixelRatio: Math.min(window.devicePixelRatio || 1, 2),
+        }, p => {
+          const pct = Math.round(p * 100);
+          fill.style.width = pct + "%";
+          note.textContent = pct < 100 ? "불러오는 중… " + pct + "%" : "준비하는 중…";
+          if (Store.inStore) Store.sdk.setLoadingProgress(pct);
+        }).then(instance => {
+          Store.unity = instance;
+          if (window.MoaNet && !window.MoaNet.pending) window.MoaNet.unity = instance;
+          document.getElementById("loading").remove();
+          if (Store.ready) Store.ready();
+        }).catch(msg => alert(msg));
+      };
+      document.body.appendChild(loader);
+    })();
+  </script>
+  <!-- online play: Firebase (used when firebase-config.js has settings) and the room/log layer; loaded alongside the game -->
+  <script defer src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+  <script defer src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+  <script defer src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
+  <script defer src="firebase-config.js"></script>
+  <script defer src="online.js"></script>
   <script type="module">
     // ONE store H5 Game SDK (v1.2.0). In the ONE store app it reports loading, then reveals the game;
     // in a plain browser initializeAsync answers { err: "Platform Not Supported" } and the game simply runs.
     import { createSDK } from "https://h5sdk.onestore.net/lib/v1.2.0/onestore-h5-sdk.min.js";
 
     const sdk = createSDK();
-    let unity = null;
-    let inStore = false;
-    const send = (method, arg) => { if (unity) unity.SendMessage("WebBridge", method, arg || ""); };
-
+    Store.sdk = sdk;
+    const send = (method, arg) => { if (Store.unity) Store.unity.SendMessage("WebBridge", method, arg || ""); };
     sdk.on("pause", ev => send("OnPause", ev && ev.reason));
     sdk.on("resume", () => send("OnResume"));
     sdk.on("exit", () => send("OnExit"));
     sdk.onBackPressed(() => false);   // let the app show its own "quit?" dialog
-    window.onestoreQuit = () => { if (inStore) sdk.quit(); };
+    window.onestoreQuit = () => { if (Store.inStore) sdk.quit(); };
 
     try {
       const info = await sdk.initializeAsync();
-      inStore = !info.err;
+      Store.inStore = !info.err;
     } catch (e) {
       console.warn("ONE store SDK init failed", e && e.reason, e && e.message);
     }
-
-    const fill = document.getElementById("fill");
-    const loader = document.createElement("script");
-    loader.src = "Build/WebGL.loader.js";
-    loader.onload = () => {
-      createUnityInstance(document.getElementById("unity-canvas"), {
-        dataUrl: "Build/WebGL.data.unityweb",
-        frameworkUrl: "Build/WebGL.framework.js.unityweb",
-        codeUrl: "Build/WebGL.wasm.unityweb",
-        companyName: "JjaekJjaek",
-        productName: "짹짹이 모여라",
-        productVersion: "1.0.0",
-        matchWebGLCanvasToContainer: true,
-        devicePixelRatio: Math.min(window.devicePixelRatio || 1, 2),
-      }, p => {
-        fill.style.width = Math.round(p * 100) + "%";
-        if (inStore) sdk.setLoadingProgress(Math.round(p * 100));
-      }).then(instance => {
-        unity = instance;
-        if (window.MoaNet) window.MoaNet.unity = instance;
-        document.getElementById("loading").remove();
-        if (inStore) sdk.startGameAsync().catch(e => console.error("startGameAsync failed", e && e.reason));
-      }).catch(msg => alert(msg));
-    };
-    document.body.appendChild(loader);
+    const start = () => { if (Store.inStore) sdk.startGameAsync().catch(e => console.error("startGameAsync failed", e && e.reason)); };
+    if (Store.unity) start(); else Store.ready = start;
   </script>
 </body>
 </html>

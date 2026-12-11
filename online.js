@@ -8,6 +8,8 @@
   const MAX_PLAYERS = 6;
 
   const net = { backend: null, uid: null, code: null, started: false, subs: [], ready: null };
+  // this file loads alongside the game: calls made before it arrived were queued by the page's stand-in
+  const early = (window.MoaNet && window.MoaNet.pending) || [];
   window.MoaNet = net;
 
   // Unity can call in before the page has its instance (during the first scene load): hold answers until then
@@ -343,4 +345,7 @@
       .then(() => fn(arg))
       .catch(e => fail("서버에 연결하지 못했어요. 인터넷 연결을 확인해 주세요.", e));
   };
+
+  if (window.Store && window.Store.unity) net.unity = window.Store.unity;
+  early.forEach(([cmd, json]) => net.call(cmd, json));
 })();
