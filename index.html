@@ -16,6 +16,12 @@
 <body>
   <canvas id="unity-canvas" tabindex="-1"></canvas>
   <div id="loading"><div>짹짹이 모여라</div><div id="bar"><div id="fill"></div></div></div>
+  <!-- online play: Firebase (used when firebase-config.js has settings) and the room/log layer -->
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
+  <script src="firebase-config.js"></script>
+  <script src="online.js"></script>
   <script type="module">
     // ONE store H5 Game SDK (v1.2.0). In the ONE store app it reports loading, then reveals the game;
     // in a plain browser initializeAsync answers { err: "Platform Not Supported" } and the game simply runs.
@@ -57,6 +63,7 @@
         if (inStore) sdk.setLoadingProgress(Math.round(p * 100));
       }).then(instance => {
         unity = instance;
+        if (window.MoaNet) window.MoaNet.unity = instance;
         document.getElementById("loading").remove();
         if (inStore) sdk.startGameAsync().catch(e => console.error("startGameAsync failed", e && e.reason));
       }).catch(msg => alert(msg));
