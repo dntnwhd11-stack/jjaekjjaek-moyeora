@@ -15,7 +15,7 @@
   *{box-sizing:border-box}
   html,body{margin:0;height:100%;font-family:"Jua","Malgun Gothic","Apple SD Gothic Neo",sans-serif;color:var(--ink)}
   body{background:radial-gradient(ellipse at 50% 30%,#8fbf63 0%,#4f8a3c 45%,#24461f 100%);min-height:100vh;display:flex;flex-direction:column}
-  button{font-family:inherit;cursor:pointer;border:none;border-radius:12px;font-size:17px;padding:10px 18px;box-shadow:0 3px 0 rgba(0,0,0,.25)}
+  button{touch-action:manipulation;font-family:inherit;cursor:pointer;border:none;border-radius:12px;font-size:17px;padding:10px 18px;box-shadow:0 3px 0 rgba(0,0,0,.25)}
   button:active{transform:translateY(2px);box-shadow:0 1px 0 rgba(0,0,0,.25)}
   button:disabled{opacity:.45;cursor:default;transform:none}
   .btn-main{background:var(--accent);color:#fff}
@@ -60,7 +60,7 @@
   #mypanel{padding:6px 10px;min-width:150px;font-size:14px}
   #prompt{background:rgba(59,38,20,.82);color:var(--paper);border-radius:12px;padding:5px 12px;font-size:15px;text-align:center}
   #hand{flex:1;display:flex;justify-content:center;flex-wrap:nowrap;padding-top:22px;min-height:170px}
-  .hc{width:96px;margin-left:-22px;border-radius:9px;box-shadow:0 4px 8px rgba(0,0,0,.4);transition:transform .12s;position:relative;cursor:pointer;user-select:none}
+  .hc{touch-action:manipulation;width:96px;margin-left:-22px;border-radius:9px;box-shadow:0 4px 8px rgba(0,0,0,.4);transition:transform .12s;position:relative;cursor:pointer;user-select:none}
   .hc:first-child{margin-left:0}
   .hc img{width:100%;display:block;border-radius:9px;pointer-events:none}
   .hc.playable{transform:translateY(-6px)}
@@ -117,6 +117,7 @@
   <div style="display:flex;gap:10px">
     <button class="btn-main" style="font-size:22px;padding:12px 40px" onclick="newGame()">혼자 하기</button>
     <button class="btn-plain" onclick="showRules()">게임 방법</button>
+    <button class="btn-plain sndbtn" onclick="toggleSound()">🔊</button>
   </div>
 </div>
 
@@ -124,6 +125,7 @@
   <div id="topbar">
     <button class="btn-plain" onclick="showRules()">게임 방법</button>
     <div id="rulebar"></div>
+    <button class="btn-plain sndbtn" onclick="toggleSound()">🔊</button>
     <button class="btn-plain" onclick="toMenu()">메뉴</button>
   </div>
   <div id="opps"></div>
@@ -155,7 +157,8 @@
   <p>⭐ 누군가 손패를 다 털면 라운드 끝! 둥지에 같은 새 3장마다 <b>1점</b>, 먼저 다 털면 <b>+2점</b>, 남은 손패는 3장마다 <b>-1점</b>(0점 아래로는 안 내려가요).</p>
   <p>🏆 <b>10점</b>을 먼저 모으면 우승!</p>
   <p>🎁 먼저 다 턴 사람은 다음 라운드에 먼저 시작하고 카드를 한 장 덜 받아요. 라운드 점수가 가장 낮은 사람은 <b>새 교체</b>를 한 번 쓸 수 있어요(카드 한 장을 버리고 새로 받기, 턴은 그대로).</p>
-  <p>👆 카드를 눌러 고르고 [내기]. 카드를 <b>두 번 누르면</b> 그 새로 낼 수 있는 조합을 바로 내요.</p>
+  <p>👆 카드를 눌러 고르고 [내기]. 카드를 <b>두 번 누르면</b> 그 새로 낼 수 있는 조합을 바로 내요. (먼저 낼 때는 그 새를 모두, 이길 때는 이길 수 있는 장수만큼)</p>
+  <p>🔊 새마다 울음소리가 달라요. 메뉴의 카드를 누르면 들어 볼 수 있어요.</p>
   <div style="text-align:right"><button class="btn-main" onclick="hide('mRules')">알겠어요</button></div>
 </div></div>
 
@@ -196,9 +199,102 @@ function legalPlays(hand,table){
 }
 function playName(p){ return `${NAMES[p.num]} ${p.num}×${p.count}${isBomb(p)?' 떼창':''}`; }
 
+/* ---------------- sound: every bird call is synthesised (no audio files) ---------------- */
+const Snd = (() => {
+  let ctx = null, master = null, muted = false;
+  const store = { get(k){ try { return localStorage.getItem(k); } catch(e){ return null; } }, set(k,v){ try { localStorage.setItem(k,v); } catch(e){} } };
+  muted = store.get('jjaek.muted') === '1';
+  function ensure(){
+    if(!ctx){ const AC = window.AudioContext || window.webkitAudioContext; if(!AC) return null;
+      ctx = new AC(); master = ctx.createGain(); master.gain.value = 0.55; master.connect(ctx.destination); }
+    if(ctx.state === 'suspended') ctx.resume();
+    return ctx;
+  }
+  // one tone: frequency path [[time, hz], ...], an envelope, optional vibrato / trill
+  function tone(t0, path, {type='sine', vol=0.3, attack=0.01, release=0.05, vib=0, vibHz=0, filter=0, dest}={}){
+    const o = ctx.createOscillator(), g = ctx.createGain();
+    o.type = type;
+    o.frequency.setValueAtTime(path[0][1], t0 + path[0][0]);
+    for(let i=1;i<path.length;i++) o.frequency.exponentialRampToValueAtTime(path[i][1], t0 + path[i][0]);
+    const end = t0 + path[path.length-1][0];
+    g.gain.setValueAtTime(0.0001, t0);
+    g.gain.exponentialRampToValueAtTime(vol, t0 + attack);
+    g.gain.setValueAtTime(vol, Math.max(t0 + attack, end - release));
+    g.gain.exponentialRampToValueAtTime(0.0001, end);
+    let node = o;
+    if(vib){ const l = ctx.createOscillator(), lg = ctx.createGain(); l.frequency.value = vibHz; lg.gain.value = vib; l.connect(lg); lg.connect(o.frequency); l.start(t0); l.stop(end + 0.05); }
+    if(filter){ const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = filter; o.connect(f); node = f; }
+    node.connect(g); g.connect(dest || master);
+    o.start(t0); o.stop(end + 0.05);
+  }
+  function noise(t0, dur, {vol=0.3, hp=1000, lp=8000, decay=30}={}){
+    const len = Math.max(1, Math.floor(ctx.sampleRate * dur)), b = ctx.createBuffer(1, len, ctx.sampleRate), d = b.getChannelData(0);
+    for(let i=0;i<len;i++) d[i] = (Math.random()*2-1) * Math.exp(-i/ctx.sampleRate*decay);
+    const s = ctx.createBufferSource(); s.buffer = b;
+    const h = ctx.createBiquadFilter(); h.type='highpass'; h.frequency.value = hp;
+    const l = ctx.createBiquadFilter(); l.type='lowpass'; l.frequency.value = lp;
+    const g = ctx.createGain(); g.gain.value = vol;
+    s.connect(h); h.connect(l); l.connect(g); g.connect(master); s.start(t0);
+  }
+  // the nine birds, each with its own call
+  const CALLS = {
+    1: t => { // 꼬마새(울새): fast tumbling high warble
+      [[3400,4200],[4400,3600],[3800,4600],[4200,3300]].forEach(([a,b],i)=>tone(t+i*0.075,[[0,a],[0.06,b]],{vol:.22,attack:.005,release:.02})); },
+    2: t => { // 동글새(멋쟁이새): soft piping "피우— 피우"
+      [0,0.32].forEach(d=>tone(t+d,[[0,1500],[0.08,1650],[0.22,1050]],{vol:.28,attack:.02,release:.08})); },
+    3: t => { // 노랑새(꾀꼬리): fluty "꾀— 꼴 꼴리오"
+      tone(t,[[0,1300],[0.12,1900]],{vol:.27,attack:.02});
+      tone(t+0.15,[[0,2100],[0.1,1600]],{vol:.27});
+      tone(t+0.28,[[0,1500],[0.08,1800],[0.22,1400]],{vol:.25,vib:60,vibHz:18}); },
+    4: t => { // 왕관새(후투티): hollow "훗 훗 훗"
+      [0,0.2,0.4].forEach(d=>tone(t+d,[[0,560],[0.13,520]],{vol:.38,attack:.02,release:.06,filter:1400})); },
+    5: t => { // 콕콕새(딱따구리): drumming, then a sharp "킥!"
+      for(let i=0;i<9;i++) noise(t+i*0.045*(1+i*0.04),0.035,{vol:.5,hp:500,lp:3200,decay:90});
+      tone(t+0.5,[[0,2600],[0.07,2100]],{type:'triangle',vol:.22,attack:.003,release:.03}); },
+    6: t => { // 꼬리새(꿩): harsh double "꿩! 꿩!" with a wing whirr
+      [0,0.24].forEach(d=>tone(t+d,[[0,900],[0.05,1300],[0.15,800]],{type:'sawtooth',vol:.16,attack:.005,release:.05,filter:2600}));
+      noise(t+0.5,0.35,{vol:.18,hp:150,lp:900,decay:6}); },
+    7: t => { // 부엉새(부엉이): low "부— 엉"
+      tone(t,[[0,330],[0.3,360]],{vol:.42,attack:.06,release:.1,filter:900});
+      tone(t+0.42,[[0,370],[0.55,300]],{vol:.42,attack:.05,release:.2,vib:6,vibHz:5,filter:900}); },
+    8: t => { // 물총새: piercing "삐익— 삐익"
+      [0,0.16,0.32].forEach(d=>tone(t+d,[[0,3600],[0.03,4300],[0.11,3700]],{type:'triangle',vol:.2,attack:.004,release:.03})); },
+    9: t => { // 공작새: loud wailing "끼요오옹"
+      tone(t,[[0,650],[0.12,1250],[0.4,1150],[0.75,700]],{type:'sawtooth',vol:.2,attack:.02,release:.15,vib:25,vibHz:7,filter:2400});
+      tone(t,[[0,1300],[0.12,2500],[0.4,2300],[0.75,1400]],{vol:.06,attack:.02,release:.15}); },
+  };
+  const api = {
+    get muted(){ return muted; },
+    toggle(){ muted = !muted; store.set('jjaek.muted', muted ? '1':'0'); if(!muted) api.bird(1); return muted; },
+    unlock(){ ensure(); },
+    bird(n, voices=1){
+      if(muted || !ensure()) return;
+      const t = ctx.currentTime + 0.02;
+      const k = Math.min(voices, 3);
+      for(let v=0; v<k; v++) CALLS[n](t + v*0.11);   // a 합창 of several cards: several birds sing together
+    },
+    bomb(n){ // 떼창: the whole flock
+      if(muted || !ensure()) return;
+      const t = ctx.currentTime + 0.02;
+      for(let v=0; v<4; v++) CALLS[n](t + v*0.09);
+      [523,659,784,1047].forEach((f,i)=>tone(t+0.9+i*0.07,[[0,f],[0.35,f]],{type:'triangle',vol:.13,release:.25}));
+    },
+    select(){ if(muted || !ensure()) return; tone(ctx.currentTime,[[0,1800],[0.05,2400]],{type:'triangle',vol:.08,attack:.003,release:.02}); },
+    pass(){ if(muted || !ensure()) return; const t=ctx.currentTime; tone(t,[[0,500],[0.18,330]],{type:'triangle',vol:.12,release:.08}); },
+    nest(){ if(muted || !ensure()) return; const t=ctx.currentTime; noise(t,0.25,{vol:.15,hp:800,lp:5000,decay:12});
+      [784,988].forEach((f,i)=>tone(t+0.12+i*0.09,[[0,f],[0.22,f]],{type:'triangle',vol:.12,release:.15})); },
+    bad(){ if(muted || !ensure()) return; tone(ctx.currentTime,[[0,260],[0.15,220]],{type:'square',vol:.05,filter:900}); },
+    fanfare(won){ if(muted || !ensure()) return; const t=ctx.currentTime+0.05;
+      const notes = won ? [523,659,784,1047,784,1047] : [523,494,440,392];
+      notes.forEach((f,i)=>tone(t+i*0.14,[[0,f],[0.3,f]],{type:'triangle',vol:.16,release:.18}));
+      if(won) setTimeout(()=>api.bird(1,3), 900); },
+  };
+  return api;
+})();
+
 /* ---------------- menu ---------------- */
 function buildMenu(){
-  $('menuCards').innerHTML = CARD_IMG.slice(1).map(s=>`<img src="${s}">`).join('');
+  $('menuCards').innerHTML = CARD_IMG.slice(1).map((s,i)=>`<img src="${s}" title="${NAMES[i+1]}" onclick="Snd.bird(${i+1})" style="cursor:pointer">`).join('');
   $('segPlayers').innerHTML = [2,3,4,5,6].map(n=>`<button data-n="${n}">${n}명</button>`).join('');
   $('segLevel').innerHTML = ['하수','중수','고수'].map((t,i)=>`<button data-l="${i}">${t}</button>`).join('');
   $('segPlayers').onclick = e=>{ if(e.target.dataset.n){ optPlayers=+e.target.dataset.n; paintSeg(); } };
@@ -209,6 +305,8 @@ function paintSeg(){
   for(const b of $('segPlayers').children) b.classList.toggle('on', +b.dataset.n===optPlayers);
   for(const b of $('segLevel').children) b.classList.toggle('on', +b.dataset.l===optLevel);
 }
+function toggleSound(){ Snd.toggle(); paintSound(); }
+function paintSound(){ document.querySelectorAll('.sndbtn').forEach(b=>b.textContent = Snd.muted ? '🔇 소리 꺼짐' : '🔊 소리'); }
 function toMenu(){ clearTimeout(aiTimer); G=null; $('game').style.display='none'; $('menu').style.display='flex'; hide('mRound'); }
 function showRules(){ show('mRules'); }
 
@@ -244,10 +342,11 @@ function play(seat,p){
   G.table={num:p.num,count:p.count,owner:seat};
   addLog(`${pl.name}: ${playName(p)}${beaten?' 이김':' 선공'}`);
   popText(isBomb(p)?`떼창! ${CRIES[p.num]}`:`${p.num}×${p.count}! ${CRIES[p.num]}`);
+  if(isBomb(p)) Snd.bomb(p.num); else Snd.bird(p.num, p.count);
   if(pl.hand.length===0){ addLog(`${pl.name}: 손패를 다 털었어요!`); takeTrick(seat,false); finishRound(seat); return; }
   advance();
 }
-function pass(seat){ G.players[seat].passed=true; addLog(`${G.players[seat].name}: 패스`); advance(); }
+function pass(seat){ G.players[seat].passed=true; Snd.pass(); addLog(`${G.players[seat].name}: 패스`); advance(); }
 function advance(){
   const owner=G.table.owner;
   const anyone=G.players.some((p,s)=>!p.passed && s!==owner);
@@ -260,6 +359,7 @@ function takeTrick(seat,lead){
   pl.nest.push(...G.trick); G.trick=[]; G.table=null;
   for(const p of G.players) p.passed=false;
   addLog(`${pl.name}: 판의 카드 ${n}장을 둥지로`);
+  if(lead) setTimeout(()=>Snd.nest(), 500);
   if(lead){ G.cur=seat; G.phase='lead'; sel.clear(); render(); schedule(); }
 }
 function finishRound(outSeat){
@@ -276,7 +376,7 @@ function finishRound(outSeat){
   if(reached.length){ G.phase='gameover'; const w=reached[0]; $('rTitle').textContent = w.s===0?'🏆 우승했어요!':`🏆 ${w.p.name} 우승!`; $('rBtn').textContent='새 게임'; html+=`<p>${WIN}점을 먼저 모았어요.</p>`; }
   else { $('rTitle').textContent=`${G.round}라운드 결과`; $('rBtn').textContent='다음 라운드'; }
   $('rBody').innerHTML=html;
-  const thisGame=G; setTimeout(()=>{ if(G===thisGame) show('mRound'); },700);
+  const thisGame=G; setTimeout(()=>{ if(G===thisGame){ show('mRound'); if(G.phase==='gameover') Snd.fanfare(reached[0].s===0); else Snd.fanfare(res.find(r=>r.s===0).gain>=Math.max(...res.map(r=>r.gain))); } },900);
 }
 function nextRound(){ hide('mRound'); if(G.phase==='gameover'){ newGame(); } else startRound(); }
 function canSwap(seat){ return G && (G.phase==='lead'||G.phase==='respond') && G.cur===seat && G.players[seat].swaps>0 && G.draw.length>0; }
@@ -368,22 +468,27 @@ function selPlay(){
   const p={num:nums[0],count:nums.length};
   return beats(p,G.table)?p:{bad:'weak',p};
 }
+let lastTap = {i:-1, t:0, before:null};
 function clickCard(i){
   if(!myTurn()) return;
-  sel.has(i)?sel.delete(i):sel.add(i); render();
+  const now = performance.now();
+  if(lastTap.i===i && now-lastTap.t < 450){ const before=lastTap.before; lastTap={i:-1,t:0,before:null}; dblCard(i, before); return; }
+  lastTap = {i, t:now, before:new Set(sel)};
+  sel.has(i)?sel.delete(i):sel.add(i);
+  Snd.select(); render();
 }
-function dblCard(i){
+function dblCard(i, before){
   if(!myTurn()) return;
   const hand=G.players[0].hand, n=hand[i], c=counts(hand)[n];
-  const cur=selPlay();
-  if(cur && !cur.bad && sel.has(i)){ humanPlay(); return; }
+  // a legal pick made before the double tap that holds this card: play exactly that
+  if(before && before.size>1 && before.has(i)){ sel=new Set(before); const cur=selPlay(); if(cur && !cur.bad){ humanPlay(); return; } }
   let p=null;
   if(!G.table) p={num:n,count:c};
   else {
     const opts=legalPlays(hand,G.table).filter(o=>o.num===n);
     if(opts.length){ opts.sort((a,b)=>(isBomb(a)-isBomb(b))||(a.count-b.count)); p=opts[0]; }
   }
-  if(!p){ sel.clear(); sel.add(i); render(); return; }
+  if(!p){ sel.clear(); Snd.bad(); render(); $('prompt').textContent=`${NAMES[n]}(으)로는 이길 수 없어요 · [패스]하거나 다른 새를 골라요`; return; }
   sel.clear(); let k=0; hand.forEach((x,j)=>{ if(x===n && k<p.count){ sel.add(j); k++; } });
   humanPlay();
 }
@@ -434,7 +539,7 @@ function render(){
   $('hand').innerHTML=me.hand.map((n,i)=>{
     let cls='hc'; if(sel.has(i)) cls+=' sel'; else if(myTurn()) cls+= playableNums.has(n)?' playable':' dim';
     let rec=''; if(advice && n===advice.num && recLeft>0){ recLeft--; if(recLeft===advice.count-1) rec='<span class="rec">추천</span>'; }
-    return `<div class="${cls}" style="z-index:${i}" onclick="clickCard(${i})" ondblclick="dblCard(${i})" title="${NAMES[n]}">${rec}<img src="${CARD_IMG[n]}"></div>`; }).join('');
+    return `<div class="${cls}" style="z-index:${i}" onclick="clickCard(${i})" title="${NAMES[n]}">${rec}<img src="${CARD_IMG[n]}"></div>`; }).join('');
   // buttons + prompt
   const sp = myTurn()? selPlay():null;
   $('bPlay').disabled = !(sp && !sp.bad);
@@ -463,7 +568,8 @@ function render(){
   $('coachText').innerHTML=ct;
 }
 
-buildMenu();
+buildMenu(); paintSound();
+document.addEventListener('pointerdown', ()=>Snd.unlock(), {once:true});
 document.addEventListener('keydown',e=>{ if(e.key==='Escape'){ hide('mRules'); } });
 </script>
 </body>
