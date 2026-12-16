@@ -78,6 +78,30 @@
   table.res td,table.res th{border-bottom:1px solid #e3cfa6;padding:5px;text-align:center}
   .rules p{margin:6px 0;line-height:1.5}
   @media (max-width:820px){#log,#coach{display:none}.hc{width:70px;margin-left:-18px}#tablecards img{width:72px}.title{font-size:40px}}
+  @media (max-width:600px){
+    #game{padding:6px;gap:6px}
+    #rulebar{display:none}
+    #topbar button{padding:6px 12px;font-size:14px}
+    #opps{gap:4px}
+    .seat{min-width:0;flex:1 1 30%;padding:4px 6px;font-size:11px}
+    .seat .nm{font-size:13px}.seat .st{font-size:10px;top:3px;right:4px}
+    .backs span{width:7px;height:11px;margin-right:-2px}
+    .nest b{min-width:16px;font-size:10px}
+    #mid{min-height:0}
+    #tablewrap{padding:10px;min-height:190px;border-width:4px}
+    #pop{top:4px;font-size:24px}
+    #tableinfo{font-size:12px;margin-top:22px}
+    #tablecards{min-height:90px}#tablecards img{width:56px}
+    #prompt{font-size:13px;padding:4px 8px}
+    #me{flex-direction:column;align-items:stretch;gap:4px}
+    #mypanel{order:1;font-size:12px;padding:4px 8px}
+    #hand{order:2;flex-wrap:wrap;gap:16px 3px;padding-top:16px;min-height:0}
+    .hc,.hc:first-child{width:calc((100vw - 40px)/5);max-width:72px;margin-left:0}
+    .hc.sel{transform:translateY(-12px)}.hc.playable{transform:translateY(-4px)}
+    .hc .rec{font-size:10px;top:-13px}
+    #actions{order:3;flex-direction:row}
+    #actions button{flex:1;padding:12px 6px}
+  }
 </style>
 </head>
 <body>
